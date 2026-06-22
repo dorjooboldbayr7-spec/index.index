@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<!-- saved from url=(0044)file:///C:/Users/User/Downloads/index_2.html -->
+<html lang="mn"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Бүргэд · Eagle 3D</title>
+<style>
+  :root {
+    --ink: #f2ead9;
+    --gold: #f5b51e;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #07101f; }
+  body {
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    color: var(--ink);
+  }
+  #scene { position: fixed; inset: 0; display: block; }
+
+  .overlay {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: clamp(20px, 4vw, 56px);
+    z-index: 5;
+  }
+  .topbar { display: flex; align-items: baseline; gap: 0.6em; }
+  .topbar .glyph { font-size: clamp(28px, 5vw, 52px); line-height: 1; }
+  .topbar h1 { font-weight: 400; font-size: clamp(28px, 5vw, 52px); letter-spacing: 0.04em; }
+  .topbar .sub {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: clamp(10px, 1.4vw, 13px);
+    letter-spacing: 0.32em; text-transform: uppercase;
+    opacity: 0.65; margin-left: 0.4em;
+  }
+
+  .bottombar { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 18px; }
+  .caption { max-width: 32ch; font-size: clamp(14px, 1.8vw, 18px); line-height: 1.5; opacity: 0.9; }
+  .caption .accent { color: var(--gold); }
+
+  .controls { pointer-events: auto; display: flex; gap: 10px; flex-wrap: wrap; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .btn {
+    background: rgba(8,16,31,0.55); backdrop-filter: blur(8px);
+    border: 1px solid rgba(242,234,217,0.28); color: var(--ink);
+    font: inherit; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 10px 16px; border-radius: 2px; cursor: pointer;
+    transition: border-color .2s, background .2s, transform .1s;
+  }
+  .btn:hover { border-color: var(--gold); background: rgba(245,181,30,0.12); }
+  .btn:active { transform: translateY(1px); }
+  .btn.on { border-color: var(--gold); color: var(--gold); }
+
+  .hint {
+    position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+    font-family: ui-monospace, monospace; font-size: 11px;
+    letter-spacing: 0.18em; text-transform: uppercase;
+    opacity: 0.4; z-index: 5; pointer-events: none; text-align: center; width: 90%;
+  }
+
+  #loader {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    background: #07101f; transition: opacity .6s; flex-direction: column; gap: 18px;
+  }
+  #loader.hide { opacity: 0; pointer-events: none; }
+  #loader .ring {
+    width: 46px; height: 46px; border-radius: 50%;
+    border: 2px solid rgba(242,234,217,0.2); border-top-color: var(--gold);
+    animation: spin 0.9s linear infinite;
+  }
+  #loader .pct { font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: 0.2em; opacity: 0.7; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .hint, #loader .ring { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="scene" data-engine="three.js r160" width="1862" height="925" style="touch-action: none; width: 1490px; height: 740px;"></canvas>
+
+<div id="loader">
+  <div class="ring"></div>
+  <div class="pct" id="pct">Алдаа: ачаалж чадсангүй</div>
+</div>
+
+<div class="overlay">
+  <div class="topbar">
+    <span class="glyph">🦅</span>
+    <h1>Бүргэд</h1>
+    <span class="sub">Blender → WebGL</span>
+  </div>
+  <div class="bottombar">
+    <p class="caption">
+      Blender дээр загварчилж, <span class="accent">glTF</span> хэлбэрээр вебд гаргасан
+      бодит 3D бүргэд. Чирж эргүүлээрэй.
+    </p>
+    <div class="controls">
+      <button class="btn on" id="playBtn">Animation ●</button>
+      <button class="btn on" id="autoBtn">Эргэлт ●</button>
+      <button class="btn" id="resetBtn">Дахин харах</button>
+    </div>
+  </div>
+</div>
+<div class="hint">Чирж эргүүлэх · Дугуй эргүүлж томруулах</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+
+// ---- Тэнгэрийн градиент дэвсгэр ----
+{
+  const c = document.createElement('canvas');
+  c.width = 2; c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#0b1d3a');
+  grad.addColorStop(0.55, '#2a3f63');
+  grad.addColorStop(0.82, '#b9633a');
+  grad.addColorStop(1.0, '#e6a157');
+  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
+  scene.background = new THREE.CanvasTexture(c);
+}
+scene.fog = new THREE.Fog(0x9a6a4a, 22, 70);
+
+// ---- Камер ----
+const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 500);
+camera.position.set(9, 4, 11);
+
+// ---- Гэрэл ----
+const key = new THREE.DirectionalLight(0xffd9a0, 2.8);
+key.position.set(8, 14, 6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1; key.shadow.camera.far = 60;
+key.shadow.camera.left = -18; key.shadow.camera.right = 18;
+key.shadow.camera.top = 18; key.shadow.camera.bottom = -18;
+key.shadow.bias = -0.0004;
+scene.add(key);
+
+const rim = new THREE.DirectionalLight(0x86b4ff, 1.5);
+rim.position.set(-9, 7, -9);
+scene.add(rim);
+scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x6b4a32, 0.6));
+
+// ---- Газар ----
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200, 200),
+  new THREE.MeshStandardMaterial({ color: 0x7a4a2a, roughness: 1 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---- Од ----
+{
+  const g = new THREE.BufferGeometry();
+  const pts = [];
+  for (let i=0;i<350;i++) pts.push((Math.random()-0.5)*160, 16+Math.random()*50, (Math.random()-0.5)*160);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color:0xffffff, size:0.22, transparent:true, opacity:0.7 })));
+}
+
+// ---- Orbit controls ----
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 4;
+controls.maxDistance = 40;
+controls.maxPolarAngle = Math.PI * 0.52;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.9;
+
+// ---- GLB ачаалах ----
+let mixer = null;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const loader = new GLTFLoader();
+loader.load('eagle.glb',
+  (gltf) => {
+    const model = gltf.scene;
+    model.traverse(o => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+
+    // Загварыг төвлүүлж, газар дээр тавих, хэмжээг тааруулах
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const scale = 6 / maxDim;
+    model.scale.setScalar(scale);
+    // дахин box тооцоод газарт буулгана
+    model.position.sub(center.multiplyScalar(scale));
+    const box2 = new THREE.Box3().setFromObject(model);
+    model.position.y -= box2.min.y;        // газар (y=0) дээр зогсооно
+    model.position.y += 1.5;               // агаарт бага зэрэг өргөнө
+    scene.add(model);
+
+    // Animation тоглуулах
+    if (gltf.animations && gltf.animations.length) {
+      mixer = new THREE.AnimationMixer(model);
+      gltf.animations.forEach(clip => mixer.clipAction(clip).play());
+    }
+    if (reduceMotion) { controls.autoRotate = false; if (mixer) mixer.timeScale = 0; }
+
+    document.getElementById('loader').classList.add('hide');
+  },
+  (xhr) => {
+    if (xhr.total) {
+      const p = Math.round(xhr.loaded / xhr.total * 100);
+      document.getElementById('pct').textContent = p + '%';
+    }
+  },
+  (err) => {
+    document.getElementById('pct').textContent = 'Алдаа: ачаалж чадсангүй';
+    console.error(err);
+  }
+);
+
+// ---- Товчнууд ----
+let playing = !reduceMotion;
+let auto = !reduceMotion;
+const playBtn = document.getElementById('playBtn');
+const autoBtn = document.getElementById('autoBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+if (reduceMotion) {
+  playBtn.classList.remove('on'); playBtn.textContent = 'Animation ○';
+  autoBtn.classList.remove('on'); autoBtn.textContent = 'Эргэлт ○';
+}
+
+playBtn.onclick = () => {
+  playing = !playing;
+  if (mixer) mixer.timeScale = playing ? 1 : 0;
+  playBtn.classList.toggle('on', playing);
+  playBtn.textContent = playing ? 'Animation ●' : 'Animation ○';
+};
+autoBtn.onclick = () => {
+  auto = !auto;
+  controls.autoRotate = auto;
+  autoBtn.classList.toggle('on', auto);
+  autoBtn.textContent = auto ? 'Эргэлт ●' : 'Эргэлт ○';
+};
+resetBtn.onclick = () => {
+  camera.position.set(9, 4, 11);
+  controls.target.set(0, 1.5, 0);
+  controls.update();
+};
+
+// ---- Гогцоо ----
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if (mixer && playing) mixer.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+}
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+controls.target.set(0, 1.5, 0);
+animate();
+</script>
+
+
+</body></html>
